@@ -3,7 +3,7 @@ import { parseDate, parseDayMonth, parseGrid, parseNum } from '../src/lib/grid'
 import { pdfToGrid, unvisual, type PdfItem } from '../src/lib/pdfgrid'
 import { isGarbled } from '../src/lib/files'
 import { evaluate, lockedRows } from '../src/lib/rules'
-import { decodePayload, decryptJson, encodePayload, encryptJson, extractCode, lockHash } from '../src/lib/codec'
+import { decodePayload, decryptJson, encodePayload, encryptJson, extractCode, lockHash, newReplyKey, openWith, sealFor } from '../src/lib/codec'
 import type { Tx } from '../src/lib/types'
 
 describe('מספרים ותאריכים', () => {
@@ -355,5 +355,20 @@ describe('קישור זדוני גדול מדי', async () => {
     const code = 'z' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
     expect(code.length).toBeLessThan(20000)
     await expect(decodePayload(code)).rejects.toThrow('גדול מדי')
+  })
+})
+
+describe('הצפנת התשובה של החייל', () => {
+  it('רק המפתח של המשק פותח, וכל שינוי או העברה להצהרה אחרת נכשלים', async () => {
+    const k = await newReplyKey()
+    const body = { p: { name: 'ישראל ישראלי', personalNum: '8123456' }, ans: { 1: { exp: 'הסבר' } } }
+    const s = await sealFor(k.pub, body, 'decl1|1|abc')
+    expect(JSON.stringify(s)).not.toContain('8123456')
+    expect(await openWith(k.priv, s, 'decl1|1|abc')).toEqual(body)
+    await expect(openWith(k.priv, s, 'decl2|1|abc')).rejects.toThrow()
+    const flipped = { ...s, c: (s.c[0] === 'A' ? 'B' : 'A') + s.c.slice(1) }
+    await expect(openWith(k.priv, flipped, 'decl1|1|abc')).rejects.toThrow()
+    const other = await newReplyKey()
+    await expect(openWith(other.priv, s, 'decl1|1|abc')).rejects.toThrow()
   })
 })

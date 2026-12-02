@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { celebrate, tick } from '../lib/celebrate'
-import { decodePayload, encodePayload, lockHash } from '../lib/codec'
+import { decodePayload, encodePayload, lockHash, sealFor } from '../lib/codec'
+import { sealBind } from '../lib/store'
 import { fmtDate } from '../lib/grid'
 import { groupRows, type RowGroup } from '../lib/rules'
 import { count } from '../lib/plural'
-import type { Account, Answer, Person, ReturnPayload, SendPayload } from '../lib/types'
+import type { Account, Answer, Person, ReturnPayload, SealedReturn, SendPayload } from '../lib/types'
 import { Check, Copy, Lock, Send } from 'lucide-preact'
 import { Amount, appUrl, Banner, CardsSkeleton, copy, DoneCheck, ICON, OkField, Page, Sk, waLink } from '../lib/ui'
 
@@ -127,8 +128,18 @@ export function Soldier({ code }: { code: string }) {
       const a = draft.ans[r.i]
       ans[r.i] = { exp: a.exp.trim(), ...(a.dispute ? { dispute: true, note: (a.note ?? '').trim() } : {}) }
     }
-    const ret: ReturnPayload = { v: 1, id: pl!.id, r: pl!.r, h: pl!.h, p, ans }
+    let ret: ReturnPayload | SealedReturn
+    if (pl!.k) {
+      // נעילה במפתח של המשק: מי שמקבל את הקישור בדרך לא יכול לקרוא את הפרטים
+      ret = { v: 2, id: pl!.id, r: pl!.r, h: pl!.h, ...(await sealFor(pl!.k, { p, ans }, sealBind(pl!.id, pl!.r, pl!.h))) }
+    } else ret = { v: 1, id: pl!.id, r: pl!.r, h: pl!.h, p, ans }
     setOut(appUrl('#r=' + (await encodePayload(ret))))
+    // הפרטים כבר בקישור. לא משאירים בטלפון של החייל שם, מספר אישי והסברים
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      /* אחסון חסום */
+    }
     celebrate('סיימת, נשאר רק לשלוח למשק')
   }
 
