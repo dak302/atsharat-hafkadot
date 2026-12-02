@@ -2,8 +2,8 @@ import { useState } from 'preact/hooks'
 import { ChevronLeft, Plus } from 'lucide-preact'
 import { go } from '../app'
 import { decodePayload, decryptJson, encryptJson, extractCode } from '../lib/codec'
-import { applyReturn, importDecls, loadAll } from '../lib/store'
-import type { Declaration, ReturnPayload } from '../lib/types'
+import { importDecls, receiveReturn, loadAll } from '../lib/store'
+import type { Declaration } from '../lib/types'
 import { count } from '../lib/plural'
 import { celebrate } from '../lib/celebrate'
 import { Banner, ICON, Page, TYPE_NAME } from '../lib/ui'
@@ -27,7 +27,7 @@ export function Home() {
     const c = extractCode(code, 'r')
     if (!c) return setMsg({ kind: 'bad', text: 'לא זוהה קישור תשובה. יש להדביק את הקישור המלא שהחייל שלח.' })
     try {
-      const res = applyReturn(await decodePayload<ReturnPayload>(c))
+      const res = await receiveReturn(await decodePayload<unknown>(c))
       if (res.ok) {
         celebrate('התשובה התקבלה')
         go('#d/' + res.decl.id)

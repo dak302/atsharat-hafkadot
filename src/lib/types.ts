@@ -94,6 +94,8 @@ export interface Declaration {
   answers: Record<number, Answer>
   /** הערות המשק לשורות שהוחזרו לתיקון */
   fixNotes: Record<number, string>
+  /** מפתח לפתיחת התשובה המוצפנת של החייל. נשאר רק במכשיר של המשק (ובגיבוי המוצפן) */
+  replyKey?: { pub: string; priv: JsonWebKey }
 }
 
 /** מה שנשלח לחייל בקישור */
@@ -105,13 +107,27 @@ export interface SendPayload {
   w: 'soldier' | 'owner'
   rows: LockedRow[]
   h: string
+  /** בנק וסניף בלבד. מספר החשבון לא נשלח בקישור */
   acct: Account
+  /** המפתח הציבורי שבו החייל נועל את התשובה */
+  k?: string
   person?: Person
   ans?: Record<number, Answer>
   fix?: Record<number, string>
 }
 
-/** מה שחוזר מהחייל */
+/** מה שחוזר מהחייל, נעול כך שרק המכשיר של המשק יכול לפתוח (e, iv, c). id, r ו-h גלויים כדי למצוא את ההצהרה */
+export interface SealedReturn {
+  v: 2
+  id: string
+  r: number
+  h: string
+  e: string
+  iv: string
+  c: string
+}
+
+/** התוכן של התשובה אחרי פתיחה (או תשובה ישנה, מלפני ההצפנה) */
 export interface ReturnPayload {
   v: 1
   id: string

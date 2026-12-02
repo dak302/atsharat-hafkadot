@@ -120,3 +120,55 @@ export async function decryptJson<T>(text: string, password: string): Promise<T>
     throw new Error('סיסמה שגויה או קובץ פגום')
   }
 }
+
+// ---- הצפנת התשובה של החייל: רק המכשיר של המשק יכול לפתוח אותה ----
+// המשק יוצר זוג מפתחות (ECDH P-256) לכל הצהרה. המפתח הציבורי נשלח בקישור לחייל, והפרטי נשאר במכשיר של המשק.
+// החייל נועל את התשובה במפתח חד-פעמי שנגזר מהמפתח הציבורי (AES-GCM). מי שמקבל את הקישור החוזר בלי המכשיר של המשק לא יכול לקרוא אותו.
+
+const ECDH = { name: 'ECDH', namedCurve: 'P-256' } as const
+
+export interface ReplyKey {
+  pub: string
+  priv: JsonWebKey
+}
+
+export async function newReplyKey(): Promise<ReplyKey> {
+  const kp = await crypto.subtle.generateKey(ECDH, true, ['deriveKey'])
+  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))
+  return { pub: b64url(pub), priv: await crypto.subtle.exportKey('jwk', kp.privateKey) }
+}
+
+export interface Sealed {
+  e: string
+  iv: string
+  c: string
+}
+
+const aesFrom = (priv: CryptoKey, pub: CryptoKey) =>
+  crypto.subtle.deriveKey({ name: 'ECDH', public: pub }, priv, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+
+/** נועל אובייקט במפתח הציבורי של המשק. bind קושר את הנעילה להצהרה ולסבב, כך שאי אפשר להעביר אותה להצהרה אחרת */
+export async function sealFor(pub: string, obj: unknown, bind: string): Promise<Sealed> {
+  const them = await crypto.subtle.importKey('raw', unb64url(pub) as BufferSource, ECDH, false, [])
+  const mine = await crypto.subtle.generateKey(ECDH, true, ['deriveKey'])
+  const key = await aesFrom(mine.privateKey, them)
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const c = new Uint8Array(
+    await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(bind) }, key, enc.encode(JSON.stringify(obj))),
+  )
+  const e = new Uint8Array(await crypto.subtle.exportKey('raw', mine.publicKey))
+  return { e: b64url(e), iv: b64url(iv), c: b64url(c) }
+}
+
+/** פותח תשובה נעולה עם המפתח הפרטי שנשמר במכשיר של המשק. נכשל אם התשובה שונתה או שייכת להצהרה אחרת */
+export async function openWith<T>(priv: JsonWebKey, s: Sealed, bind: string): Promise<T> {
+  const mine = await crypto.subtle.importKey('jwk', priv, ECDH, false, ['deriveKey'])
+  const them = await crypto.subtle.importKey('raw', unb64url(s.e) as BufferSource, ECDH, false, [])
+  const key = await aesFrom(mine, them)
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: unb64url(s.iv) as BufferSource, additionalData: enc.encode(bind) },
+    key,
+    unb64url(s.c) as BufferSource,
+  )
+  return JSON.parse(dec.decode(plain))
+}
